@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- TOTP support with `-t`/`--totp`
+
 ## [1.1.0] - 2023-06-12
 
 ### Added

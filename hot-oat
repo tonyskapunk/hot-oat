@@ -28,15 +28,16 @@ assumeyes=0
 digits=6
 remove=0
 force=0
+totp=0
 version=1.1.0
 
 help() {
     echo
     echo "Usage: ${name} [OPTIONS] NAMESPACE"
-    echo "🔥🥣 Generates a one-time password using a key and a counter."
+    echo "🔥🥣 Generates a one-time password using a key and a counter (HOTP) or the time (TOTP)."
     echo 
     echo "Arguments:"
-    echo "  NAMESPACE               The namespace of the HOTP."
+    echo "  NAMESPACE               The namespace of the HOTP or TOTP."
     echo
     echo "Options:"
     echo "  -h, --help              Show this help message and exit."
@@ -47,6 +48,8 @@ help() {
     echo "                          Prints qrcode when key and counter exists."
     echo "  -l, --list              List namespaces."
     echo "  -r, --remove            Removes namespace. ⚠️"
+    echo "  -t, --totp              Use TOTP (time-based) instead of HOTP when generating"
+    echo "                          a namespace with -g. Algorithm and digits are saved."
     echo "  -y, --assumeyes         Automatically answer yes for all questions. ⚠️"
     echo "  -v, --version           Print version."
     echo
@@ -82,8 +85,10 @@ gen-oath() {
     local dir="${HOT_OAT_DIR}/${namespace}"
     local counter="${dir}/.counter"
     local keyfile="${dir}/.key"
+    local totpfile="${dir}/.totp"
     local secretkey
     local b32key
+    local new=0
   
     if [[ ! -d "${dir}" ]] ||
        [[ ${force} -eq 1 ]]; then
@@ -91,13 +96,35 @@ gen-oath() {
         chmod 700 "${dir}"
     fi
 
-    if [[ ! -r "${counter}" ]] ||
+    if [[ ! -r "${keyfile}" ]] ||
+       [[ ${force} -eq 1 ]]; then
+        new=1
+    fi
+
+    if [[ ${new} -eq 1 ]]; then
+        if [[ ${totp} -eq 1 ]]; then
+            echo "${algorithm} ${digits}" > "${totpfile}"
+            rm -f "${counter}"
+        else
+            rm -f "${totpfile}"
+        fi
+    fi
+
+    if [[ ${totp} -eq 1 ]] &&
+       [[ ! -r "${totpfile}" ]]; then
+        echo "Warning: ${namespace} is a HOTP namespace, use -f to regenerate it as TOTP." >&2
+        totp=0
+    fi
+
+    if [[ -r "${totpfile}" ]]; then
+        totp=1
+        read -r algorithm digits < "${totpfile}"
+    elif [[ ! -r "${counter}" ]] ||
        [[ ${force} -eq 1 ]]; then
         echo 0 > "${counter}"
     fi
 
-    if [[ ! -r "${keyfile}" ]] ||
-       [[ ${force} -eq 1 ]]; then
+    if [[ ${new} -eq 1 ]]; then
         secretkey="$(openssl rand -hex 20)"
         echo "Key [${namespace}] (hex): ${secretkey}"
         b32key=$(echo -n "${secretkey}" |
@@ -115,6 +142,9 @@ qrcode() {
     local tokentype=hotp
     local namespace="${1}"
     local b32key="${2}"
+    if [[ ${totp} -eq 1 ]]; then
+        tokentype=totp
+    fi
     options=( 
         secret="${b32key}"
         algorithm="${algorithm}"
@@ -173,6 +203,10 @@ while true; do
             remove=1
             shift
             ;;
+        -t|--totp)
+            totp=1
+            shift
+            ;;
         -v|--version)
             echo "${name} ${version}"
             exit 0
@@ -225,6 +259,7 @@ fi
 ns_dir="${HOT_OAT_DIR}/${namespace}"
 counter="${ns_dir}/.counter"
 keyfile="${ns_dir}/.key"
+totpfile="${ns_dir}/.totp"
 
 if [[ ! -d "${ns_dir}" ]]; then
     echo "Error: Namespace dir ${namespace} not found." >&2
@@ -232,7 +267,14 @@ if [[ ! -d "${ns_dir}" ]]; then
     exit 1
 fi
 
-if [[ -r "${counter}" ]]; then
+if [[ -r "${totpfile}" ]]; then
+  totp=1
+  read -r algorithm digits < "${totpfile}"
+elif [[ -r "${counter}" ]]; then
+  if [[ ${totp} -eq 1 ]]; then
+    echo "Warning: ${namespace} is a HOTP namespace, ignoring -t." >&2
+    totp=0
+  fi
   count=$( cat "${counter}" )
 else
   echo "Error: ${counter} not found." >&2
@@ -248,7 +290,12 @@ else
   exit 1
 fi
 
-if ! hotp=$(oathtool -b -c "${count}" "${key}"); then
+if [[ ${totp} -eq 1 ]]; then
+  if ! hotp=$(oathtool -b --totp="${algorithm}" -d "${digits}" "${key}"); then
+    echo "Error: oathtool failed." >&2
+    exit 2
+  fi
+elif ! hotp=$(oathtool -b -c "${count}" "${key}"); then
   echo "Error: oathtool failed." >&2
   exit 2
 fi
@@ -261,4 +308,6 @@ else
   echo "${hotp}" | ${HOT_OAT_COPY_TOOL} ${HOT_OAT_COPY_OPTIONS[@]}
 fi
 
-echo $(( count + 1 )) >  "${counter}"
+if [[ ${totp} -eq 0 ]]; then
+  echo $(( count + 1 )) >  "${counter}"
+fi
