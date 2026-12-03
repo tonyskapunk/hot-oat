@@ -8,7 +8,7 @@
 
 🔥🥣
 
-A wrapper script to setup and run HOTP (Hash-based message authentication code One Time Password).
+A wrapper script to setup and run HOTP (Hash-based message authentication code One Time Password) and TOTP (Time-based One Time Password).
 
 ## Requirements and Optional Packages
 
@@ -72,6 +72,22 @@ pacman -Sy --noconfirm qrencode
 ## Install
 
 Copy the script `hot-oat` to a directory in your path, e.g. `~/.local/bin`
+
+## Usage
+
+Create a HOTP namespace and print its QR code, then generate a password (the counter is increased on each run):
+
+```Shell
+hot-oat -g mynamespace
+hot-oat mynamespace
+```
+
+Create a TOTP namespace instead with `-t`. The algorithm (`-a`) and digits (`-d`) given when creating it are saved and used for every password:
+
+```Shell
+hot-oat -t -a sha256 -d 8 -g mytotp
+hot-oat mytotp
+```
 
 ## Overriding defaults
 
